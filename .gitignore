@@ -27,3 +27,5 @@ nul
 # Logs
 *.log
 npm-debug.log*
+
+%TEMP%/
