@@ -3,6 +3,9 @@ import { persist, createJSONStorage } from 'zustand/middleware'
 import { indexedDBStorage } from '@/lib/db'
 import { DEFAULT_FEATURE_PROMPTS } from '@/features/settings/constants'
 import type {
+  AntigravityAccount,
+  AnthropicOAuthAccount,
+  CodexAccount,
   AppSettings,
   LLMProvider,
   ProviderConfig,
@@ -12,6 +15,7 @@ import type {
   MindmapOperationPresets,
   LLMPreset,
   PresetId,
+  OAuthPrefills,
 } from '@/types'
 
 // ============================================================
@@ -38,12 +42,21 @@ const DEFAULT_MINDMAP_OPERATION_PRESETS: MindmapOperationPresets = {
   mdToMindmap: null,
 }
 
+const DEFAULT_OAUTH_PREFILLS: OAuthPrefills = {
+  anthropicOAuth: '',
+  codexOAuth: '',
+  antigravityOAuth: '',
+}
+
 const DEFAULT_SETTINGS: AppSettings = {
   providers: [],
   presets: [],
   featureLLMMapping: DEFAULT_FEATURE_MAPPING,
   featurePrompts: DEFAULT_FEATURE_PROMPTS,
   mindmapOperationPresets: DEFAULT_MINDMAP_OPERATION_PRESETS,
+  antigravityAccounts: [],
+  codexAccounts: [],
+  oauthPrefills: DEFAULT_OAUTH_PREFILLS,
   theme: 'system',
 }
 
@@ -81,12 +94,32 @@ interface SettingsActions {
   setMindmapOperationPreset: (key: MindmapPromptKey, presetId: PresetId | null) => void
   getMindmapOperationPreset: (key: MindmapPromptKey) => LLMPreset | undefined
 
+  // Antigravity account management
+  addAntigravityAccount: (account: AntigravityAccount) => void
+  removeAntigravityAccount: (email: string) => void
+  getAntigravityAccounts: () => AntigravityAccount[]
+
+  // Codex (OpenAI OAuth) account management
+  addCodexAccount: (account: CodexAccount) => void
+  removeCodexAccount: (accountId: string) => void
+  updateCodexAccount: (accountId: string, updates: Partial<CodexAccount>) => void
+  getCodexAccounts: () => CodexAccount[]
+
+  // Anthropic OAuth (Claude Pro/Max) account management
+  setAnthropicOAuthAccount: (account: AnthropicOAuthAccount | undefined) => void
+  getAnthropicOAuthAccount: () => AnthropicOAuthAccount | undefined
+  updateAnthropicOAuthAccount: (updates: Partial<AnthropicOAuthAccount>) => void
+
   // Key rotation: 다음 사용할 API key 반환 (순차 시도)
   getNextApiKey: (provider: LLMProvider) => string | undefined
   rotateApiKey: (provider: LLMProvider) => void
 
   // Theme
   setTheme: (theme: AppSettings['theme']) => void
+
+  // OAuth Prefills
+  setOAuthPrefill: (key: keyof OAuthPrefills, value: string) => void
+  getOAuthPrefills: () => OAuthPrefills
 
   // Reset
   resetSettings: () => void
@@ -103,7 +136,7 @@ export const useSettingsStore = create<SettingsStore>()(
     (set, get) => ({
       // --- State ---
       settings: DEFAULT_SETTINGS,
-      _keyRotationIndex: { openai: 0, anthropic: 0, google: 0, vertex: 0, copilot: 0 },
+      _keyRotationIndex: { openai: 0, anthropic: 0, google: 0, vertex: 0, copilot: 0, antigravity: 0, codex: 0 },
 
       // --- Provider Management ---
       addProvider: (config: ProviderConfig) => {
@@ -326,6 +359,120 @@ export const useSettingsStore = create<SettingsStore>()(
         return settings.presets.find(p => p.id === presetId)
       },
 
+      // --- Antigravity Account Management ---
+      addAntigravityAccount: (account: AntigravityAccount) => {
+        const { settings } = get()
+        // Deduplicate by email
+        const existing = settings.antigravityAccounts.find(a => a.email === account.email)
+        if (existing) {
+          // Update existing account
+          set({
+            settings: {
+              ...settings,
+              antigravityAccounts: settings.antigravityAccounts.map(a =>
+                a.email === account.email ? { ...account, addedAt: a.addedAt } : a
+              ),
+            },
+          })
+        } else {
+          set({
+            settings: {
+              ...settings,
+              antigravityAccounts: [...settings.antigravityAccounts, account],
+            },
+          })
+        }
+      },
+
+      removeAntigravityAccount: (email: string) => {
+        const { settings } = get()
+        set({
+          settings: {
+            ...settings,
+            antigravityAccounts: settings.antigravityAccounts.filter(a => a.email !== email),
+          },
+        })
+      },
+
+      getAntigravityAccounts: () => {
+        return get().settings.antigravityAccounts
+      },
+
+      // --- Codex (OpenAI OAuth) Account Management ---
+      addCodexAccount: (account: CodexAccount) => {
+        const { settings } = get()
+        const existing = settings.codexAccounts.find(a => a.accountId === account.accountId)
+        if (existing) {
+          set({
+            settings: {
+              ...settings,
+              codexAccounts: settings.codexAccounts.map(a =>
+                a.accountId === account.accountId ? { ...account, addedAt: a.addedAt } : a
+              ),
+            },
+          })
+        } else {
+          set({
+            settings: {
+              ...settings,
+              codexAccounts: [...settings.codexAccounts, account],
+            },
+          })
+        }
+      },
+
+      removeCodexAccount: (accountId: string) => {
+        const { settings } = get()
+        set({
+          settings: {
+            ...settings,
+            codexAccounts: settings.codexAccounts.filter(a => a.accountId !== accountId),
+          },
+        })
+      },
+
+      updateCodexAccount: (accountId: string, updates: Partial<CodexAccount>) => {
+        const { settings } = get()
+        set({
+          settings: {
+            ...settings,
+            codexAccounts: settings.codexAccounts.map(a =>
+              a.accountId === accountId ? { ...a, ...updates } : a
+            ),
+          },
+        })
+      },
+
+      getCodexAccounts: () => {
+        return get().settings.codexAccounts
+      },
+
+      // --- Anthropic OAuth (Claude Pro/Max) Account Management ---
+      setAnthropicOAuthAccount: (account: AnthropicOAuthAccount | undefined) => {
+        const { settings } = get()
+        set({
+          settings: {
+            ...settings,
+            anthropicOAuthAccount: account,
+          },
+        })
+      },
+
+      getAnthropicOAuthAccount: () => {
+        return get().settings.anthropicOAuthAccount
+      },
+
+      updateAnthropicOAuthAccount: (updates: Partial<AnthropicOAuthAccount>) => {
+        const { settings } = get()
+        if (!settings.anthropicOAuthAccount) return
+        set({
+          settings: {
+            ...settings,
+            anthropicOAuthAccount: { ...settings.anthropicOAuthAccount, ...updates },
+          },
+        })
+      },
+
       // --- Key Rotation ---
       getNextApiKey: (provider: LLMProvider) => {
         const { settings, _keyRotationIndex } = get()
@@ -355,11 +502,30 @@ export const useSettingsStore = create<SettingsStore>()(
         set({ settings: { ...settings, theme } })
       },
 
+      // --- OAuth Prefills ---
+      setOAuthPrefill: (key: keyof OAuthPrefills, value: string) => {
+        const { settings } = get()
+        const current = settings.oauthPrefills ?? DEFAULT_OAUTH_PREFILLS
+        set({
+          settings: {
+            ...settings,
+            oauthPrefills: {
+              ...current,
+              [key]: value,
+            },
+          },
+        })
+      },
+
+      getOAuthPrefills: () => {
+        return get().settings.oauthPrefills ?? DEFAULT_OAUTH_PREFILLS
+      },
+
       // --- Reset ---
       resetSettings: () => {
         set({
           settings: DEFAULT_SETTINGS,
-          _keyRotationIndex: { openai: 0, anthropic: 0, google: 0, vertex: 0, copilot: 0 },
+      _keyRotationIndex: { openai: 0, anthropic: 0, google: 0, vertex: 0, copilot: 0, antigravity: 0, codex: 0 },
         })
       },
 
@@ -401,6 +567,15 @@ export const useSettingsStore = create<SettingsStore>()(
             mindmapOperationPresets: {
               ...DEFAULT_MINDMAP_OPERATION_PRESETS,
               ...persistedState.settings.mindmapOperationPresets,
+            },
+            // Antigravity accounts 병합
+            antigravityAccounts: persistedState.settings.antigravityAccounts || [],
+            // Codex accounts 병합
+            codexAccounts: persistedState.settings.codexAccounts || [],
+            // OAuth prefills 병합
+            oauthPrefills: {
+              ...DEFAULT_OAUTH_PREFILLS,
+              ...persistedState.settings.oauthPrefills,
             },
           },
         }

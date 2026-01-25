@@ -7,6 +7,7 @@ import { MindmapCanvas } from './components/MindmapCanvas'
 import { SessionSidebar } from './components/SessionSidebar'
 import { NotePanel } from './components/NotePanel'
 import { NodeContextMenu } from './components/NodeContextMenu'
+import { LLMExpandPopup } from './components/LLMExpandPopup'
 import { useMindmapStore } from '@/stores/mindmapStore'
 import { useNoteStore } from '@/stores/noteStore'
 import { useSessionStore } from '@/stores/sessionStore'
@@ -21,7 +22,7 @@ export function MindmapPage() {
   const { nodes, edges, selectedNodeId } = useMindmapStore()
   const { notes } = useNoteStore()
   const { currentSessionId, getCurrentSession } = useSessionStore()
-  const { expandNode, generateNote } = useMindmapLLM()
+  const { expandNodeWithParams, generateNote } = useMindmapLLM()
 
   const [notePanelOpen, setNotePanelOpen] = useState(false)
   const [notePanelNodeId, setNotePanelNodeId] = useState<string | null>(null)
@@ -29,6 +30,10 @@ export function MindmapPage() {
     nodeId: string
     nodeLabel: string
     position: { x: number; y: number }
+  } | null>(null)
+  const [expandPopup, setExpandPopup] = useState<{
+    nodeId: string
+    nodeLabel: string
   } | null>(null)
 
   // 노트 패널 열기
@@ -78,6 +83,22 @@ export function MindmapPage() {
       position: { x: event.clientX, y: event.clientY },
     })
   }, [nodes])
+
+  // LLM 확장 팝업 열기
+  const handleOpenExpandPopup = useCallback((nodeId: string) => {
+    const node = nodes.find(n => n.nodeId === nodeId)
+    if (node) {
+      setExpandPopup({ nodeId, nodeLabel: node.label })
+    }
+  }, [nodes])
+
+  // LLM 확장 실행
+  const handleExpandSubmit = useCallback((params: { presetId: string | null; template: string; userRequest: string }) => {
+    if (expandPopup) {
+      expandNodeWithParams(expandPopup.nodeId, params)
+      setExpandPopup(null)
+    }
+  }, [expandPopup, expandNodeWithParams])
 
   // 자식 노드 추가 (컨텍스트 메뉴에서 — Canvas 내부의 useMindmapFlow로 위임)
   const handleAddChild = useCallback((parentNodeId: string) => {
@@ -155,9 +176,19 @@ export function MindmapPage() {
           onAddChild={handleAddChild}
           onDelete={handleDeleteNode}
           onOpenNote={handleOpenNote}
-          onExpandWithLLM={expandNode}
+          onExpandWithLLM={handleOpenExpandPopup}
           onGenerateNote={generateNote}
           onClose={() => setContextMenu(null)}
+        />
+      )}
+
+      {/* LLM 확장 팝업 */}
+      {expandPopup && (
+        <LLMExpandPopup
+          isOpen={true}
+          onClose={() => setExpandPopup(null)}
+          onSubmit={handleExpandSubmit}
+          nodeLabel={expandPopup.nodeLabel}
         />
       )}
     </div>

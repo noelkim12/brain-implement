@@ -21,13 +21,13 @@ export const PROVIDER_INFO: Record<LLMProvider, { label: string; placeholder: st
   google: {
     label: 'Google AI (Gemini)',
     placeholder: 'AIza...',
-    models: ['gemini-3.0-pro', 'gemini-3.0-flash', 'gemini-2.5-pro', 'gemini-2.5-flash'],
+    models: ['gemini-3-pro-preview', 'gemini-3-flash-preview', 'gemini-2.5-pro', 'gemini-2.5-flash', 'gemini-2.0-flash'],
     keyType: 'api',
   },
   vertex: {
     label: 'Vertex AI',
     placeholder: 'Service Account JSON',
-    models: ['gemini-3.0-pro', 'gemini-3.0-flash', 'gemini-2.5-pro', 'gemini-2.5-flash'],
+    models: ['gemini-3-pro-preview', 'gemini-3-flash-preview', 'gemini-2.5-pro', 'gemini-2.5-flash', 'gemini-2.0-flash'],
     keyType: 'json',
   },
   copilot: {
@@ -40,9 +40,29 @@ export const PROVIDER_INFO: Record<LLMProvider, { label: string; placeholder: st
       // Anthropic
       'claude-opus-4.5', 'claude-sonnet-4.5', 'claude-sonnet-4', 'claude-haiku-4.5',
       // Google
-      'gemini-3-pro', 'gemini-3-flash', 'gemini-2.5-pro',
+      'gemini-3-pro-preview', 'gemini-3-flash-preview', 'gemini-2.5-pro',
       // xAI
       'grok-code-fast-1',
+    ],
+    keyType: 'api',
+  },
+  antigravity: {
+    label: 'Antigravity (Google)',
+    placeholder: 'Google OAuth',
+    models: [
+      // Claude (via Antigravity)
+      'claude-opus-4-5', 'claude-sonnet-4-5', 'claude-sonnet-4',
+      // Gemini (via Antigravity)
+      'gemini-3-pro-preview', 'gemini-3-flash-preview', 'gemini-2.5-pro', 'gemini-2.5-flash',
+    ],
+    keyType: 'api',
+  },
+  codex: {
+    label: 'OpenAI Codex',
+    placeholder: 'OpenAI OAuth',
+    models: [
+      'gpt-5.2', 'gpt-5.2-codex',
+      'gpt-5.1', 'gpt-5.1-codex', 'gpt-5.1-codex-mini', 'gpt-5.1-codex-max',
     ],
     keyType: 'api',
   },
@@ -90,6 +110,17 @@ export const PROVIDER_PARAMS: Record<LLMProvider, ParamDef[]> = {
     { key: 'frequency_penalty', label: 'Frequency Penalty', min: -2, max: 2, step: 0.1 },
     { key: 'presence_penalty', label: 'Presence Penalty', min: -2, max: 2, step: 0.1 },
   ],
+  antigravity: [
+    { key: 'temperature', label: 'Temperature', min: 0, max: 2, step: 0.1 },
+    { key: 'top_p', label: 'Top P', min: 0, max: 1, step: 0.05 },
+    { key: 'top_k', label: 'Top K', min: 1, max: 500, step: 1 },
+    { key: 'max_output_tokens', label: 'Max Output Tokens', min: 1, max: 65536, step: 100 },
+  ],
+  codex: [
+    { key: 'temperature', label: 'Temperature', min: 0, max: 2, step: 0.1 },
+    { key: 'top_p', label: 'Top P', min: 0, max: 1, step: 0.05 },
+    { key: 'max_output_tokens', label: 'Max Output Tokens', min: 1, max: 128000, step: 100 },
+  ],
 }
 
 /** 기법 라벨 (MappingTab 표시용 — mdToMindmap은 마인드맵 하위로 이동) */
@@ -128,6 +159,7 @@ export const MINDMAP_PROMPT_META: Record<MindmapPromptKey, PromptOperationMeta> 
       { name: 'nodeLabel', description: '확장 대상 노드의 라벨' },
       { name: 'siblings', description: '형제 노드 라벨 목록 (쉼표 구분)' },
       { name: 'children', description: '기존 자식 노드 라벨 목록 (쉼표 구분)' },
+      { name: 'userRequest', description: '사용자 추가 요청 사항' },
     ],
   },
   mdToMindmap: {
@@ -205,12 +237,11 @@ export const MODEL_DEFAULT_PARAMS: Record<string, Record<string, number>> = {
   'claude-sonnet-4':     { temperature: 0.7, top_p: 0.9, top_k: 40, max_tokens: 8192 },
   'claude-haiku-4.5':    { temperature: 0.7, top_p: 0.9, top_k: 40, max_tokens: 4096 },
   // ── Google / Vertex ──
-  'gemini-3.0-pro':    { temperature: 0.7, top_p: 0.9, top_k: 40, max_output_tokens: 8192 },
-  'gemini-3.0-flash':  { temperature: 0.7, top_p: 0.9, top_k: 40, max_output_tokens: 8192 },
-  'gemini-3-pro':      { temperature: 0.7, top_p: 0.9, top_k: 40, max_output_tokens: 8192 },
-  'gemini-3-flash':    { temperature: 0.7, top_p: 0.9, top_k: 40, max_output_tokens: 8192 },
-  'gemini-2.5-pro':    { temperature: 0.7, top_p: 0.9, top_k: 40, max_output_tokens: 8192 },
-  'gemini-2.5-flash':  { temperature: 0.7, top_p: 0.9, top_k: 40, max_output_tokens: 8192 },
+  'gemini-3-pro-preview':   { temperature: 0.7, top_p: 0.9, top_k: 40, max_output_tokens: 8192 },
+  'gemini-3-flash-preview': { temperature: 0.7, top_p: 0.9, top_k: 40, max_output_tokens: 8192 },
+  'gemini-2.5-pro':         { temperature: 0.7, top_p: 0.9, top_k: 40, max_output_tokens: 8192 },
+  'gemini-2.5-flash':       { temperature: 0.7, top_p: 0.9, top_k: 40, max_output_tokens: 8192 },
+  'gemini-2.0-flash':       { temperature: 0.7, top_p: 0.9, top_k: 40, max_output_tokens: 8192 },
   // ── xAI (Copilot) ──
   'grok-code-fast-1':  { temperature: 0.7, top_p: 0.9, max_tokens: 8192 },
 }
@@ -219,4 +250,4 @@ export const MODEL_DEFAULT_PARAMS: Record<string, Record<string, number>> = {
 export const API_KEY_PROVIDERS: LLMProvider[] = ['openai', 'anthropic', 'google', 'copilot']
 
 /** 모든 Provider 목록 */
-export const ALL_PROVIDERS: LLMProvider[] = ['openai', 'anthropic', 'google', 'vertex', 'copilot']
+export const ALL_PROVIDERS: LLMProvider[] = ['openai', 'anthropic', 'google', 'vertex', 'copilot', 'antigravity', 'codex']

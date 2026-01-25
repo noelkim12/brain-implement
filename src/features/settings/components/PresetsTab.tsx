@@ -20,6 +20,24 @@ import type { LLMProvider, LLMParams, LLMPreset } from '@/types'
 export function PresetsTab() {
   const { settings, addPreset, updatePreset, removePreset } = useSettingsStore()
 
+  // Build registered providers list: API key providers + OAuth account providers
+  const registeredProviders: LLMProvider[] = (() => {
+    const providers = new Set<LLMProvider>(settings.providers.map(p => p.provider))
+    // Add anthropic if OAuth account exists
+    if (settings.anthropicOAuthAccount) {
+      providers.add('anthropic')
+    }
+    // Add antigravity if any accounts exist
+    if (settings.antigravityAccounts.length > 0) {
+      providers.add('antigravity')
+    }
+    // Add codex if any accounts exist
+    if (settings.codexAccounts.length > 0) {
+      providers.add('codex')
+    }
+    return Array.from(providers)
+  })()
+
   return (
     <Card>
       <CardHeader className="pb-3">
@@ -49,7 +67,7 @@ export function PresetsTab() {
         )}
 
         <AddPresetForm
-          registeredProviders={settings.providers.map(p => p.provider)}
+          registeredProviders={registeredProviders}
           onAdd={(data) => {
             addPreset(data)
             toast.success(`프리셋 "${data.name}" 생성됨`)

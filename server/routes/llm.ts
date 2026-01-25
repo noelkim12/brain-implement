@@ -3,6 +3,7 @@ import { streamText, generateObject } from 'ai'
 import type { ModelMessage } from 'ai'
 import { z } from 'zod'
 import { createModel, validateProviderParams } from '../lib/provider.js'
+import type { LLMProvider } from '../lib/provider.js'
 import { getStoredApiKey } from './keys.js'
 
 // ============================================================
@@ -21,7 +22,7 @@ function resolveApiKey(bodyApiKey: string | undefined, provider: string): string
     return bodyApiKey.trim()
   }
 
-  const storedKey = getStoredApiKey(provider as 'openai' | 'anthropic' | 'google')
+  const storedKey = getStoredApiKey(provider as LLMProvider)
   if (storedKey) {
     return storedKey
   }
@@ -33,7 +34,7 @@ function resolveApiKey(bodyApiKey: string | undefined, provider: string): string
  * POST /api/llm/chat — Streaming chat completion.
  *
  * Body: {
- *   provider: 'openai' | 'anthropic' | 'google',
+ *   provider: 'openai' | 'anthropic' | 'google' | 'vertex',
  *   model?: string,
  *   apiKey?: string,
  *   messages: ModelMessage[],
@@ -83,7 +84,7 @@ llmRouter.post('/chat', async (c) => {
  * POST /api/llm/generate-object — Structured JSON generation with Zod schema.
  *
  * Body: {
- *   provider: 'openai' | 'anthropic' | 'google',
+ *   provider: 'openai' | 'anthropic' | 'google' | 'vertex',
  *   model?: string,
  *   apiKey?: string,
  *   prompt: string,

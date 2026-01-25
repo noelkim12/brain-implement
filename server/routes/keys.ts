@@ -28,8 +28,8 @@ keysRouter.post('/', async (c) => {
 
   const { provider, apiKey } = body
 
-  if (!provider || !['openai', 'anthropic', 'google'].includes(provider)) {
-    return c.json({ error: 'Invalid provider. Must be one of: openai, anthropic, google' }, 400)
+  if (!provider || !['openai', 'anthropic', 'google', 'vertex'].includes(provider)) {
+    return c.json({ error: 'Invalid provider. Must be one of: openai, anthropic, google, vertex' }, 400)
   }
 
   if (!apiKey || typeof apiKey !== 'string' || apiKey.trim().length === 0) {
@@ -69,7 +69,7 @@ keysRouter.get('/', (c) => {
 keysRouter.delete('/:provider', (c) => {
   const provider = c.req.param('provider') as LLMProvider
 
-  if (!['openai', 'anthropic', 'google'].includes(provider)) {
+  if (!['openai', 'anthropic', 'google', 'vertex'].includes(provider)) {
     return c.json({ error: 'Invalid provider' }, 400)
   }
 

@@ -145,7 +145,7 @@ export function useMindmapLLM() {
   }, [currentSessionId, addNode, addEdge, sendChat, getMindmapPrompt, mindmapOperationPresets])
 
   /**
-   * 선택된 노드를 기반으로 하위 아이디어 노드를 확장
+   * 선택된 노드를 기반으로 하위 아이디어 노드를 확장 (기본 설정 사용)
    */
   const expandNode = useCallback(async (nodeId: string) => {
     if (!currentSessionId) return
@@ -223,6 +223,89 @@ export function useMindmapLLM() {
       },
     })
   }, [currentSessionId, nodes, edges, addNode, addEdge, sendChat, getMindmapPrompt, mindmapOperationPresets])
+
+  /**
+   * 사용자 지정 파라미터로 노드 확장 (팝업에서 호출)
+   */
+  const expandNodeWithParams = useCallback(async (
+    nodeId: string,
+    params: { presetId: string | null; template: string; userRequest: string }
+  ) => {
+    if (!currentSessionId) return
+
+    const targetNode = nodes.find(n => n.nodeId === nodeId)
+    if (!targetNode) return
+
+    // 현재 노드의 부모-자식 맥락 수집
+    const siblings = nodes.filter(n =>
+      edges.some(e => e.sourceNodeId === targetNode.parentNodeId && e.targetNodeId === n.nodeId)
+    )
+    const children = nodes.filter(n =>
+      edges.some(e => e.sourceNodeId === nodeId && e.targetNodeId === n.nodeId)
+    )
+
+    const prompt = resolveTemplate(params.template, {
+      nodeLabel: targetNode.label,
+      siblings: siblings.length > 0 ? siblings.map(s => `"${s.label}"`).join(', ') : '없음',
+      children: children.length > 0 ? children.map(c => `"${c.label}"`).join(', ') : '없음',
+      userRequest: params.userRequest || '',
+    })
+
+    toast.info('LLM 노드 확장 요청 중...')
+
+    await sendChat({
+      sessionId: currentSessionId,
+      prompt,
+      presetId: params.presetId || undefined,
+      feature: 'mindmap',
+      onComplete: async (response) => {
+        try {
+          const cleaned = response
+            .replace(/```json\s*/g, '')
+            .replace(/```\s*/g, '')
+            .trim()
+          const result: ExpandResult = JSON.parse(cleaned)
+
+          if (!result.nodes || !Array.isArray(result.nodes)) {
+            throw new Error('유효하지 않은 응답 형식')
+          }
+
+          // 새 노드들을 방사형으로 배치
+          const angleStep = (2 * Math.PI) / result.nodes.length
+          const radius = 180
+
+          for (let i = 0; i < result.nodes.length; i++) {
+            const angle = angleStep * i - Math.PI / 2
+            const posX = targetNode.positionX + radius * Math.cos(angle)
+            const posY = targetNode.positionY + radius + radius * Math.sin(angle)
+
+            const newNode = await addNode({
+              sessionId: currentSessionId,
+              label: result.nodes[i].label,
+              positionX: posX,
+              positionY: posY,
+              type: 'idea',
+              parentNodeId: nodeId,
+            })
+
+            await addEdge({
+              sessionId: currentSessionId,
+              sourceNodeId: nodeId,
+              targetNodeId: newNode.nodeId,
+            })
+          }
+
+          toast.success(`${result.nodes.length}개의 아이디어가 추가되었습니다.`)
+        } catch (error) {
+          toast.error('LLM 응답을 파싱할 수 없습니다.')
+          console.error('LLM expand parse error:', error, response)
+        }
+      },
+      onError: (error) => {
+        toast.error(`LLM 요청 실패: ${error}`)
+      },
+    })
+  }, [currentSessionId, nodes, edges, addNode, addEdge, sendChat])
 
   /**
    * 마크다운 텍스트를 마인드맵으로 변환
@@ -385,6 +468,7 @@ ${contextLines}
   return {
     brainstormMindmap,
     expandNode,
+    expandNodeWithParams,
     convertMdToMindmap,
     generateNote,
   }

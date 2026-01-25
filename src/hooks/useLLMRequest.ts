@@ -2,7 +2,7 @@ import { useCallback } from 'react'
 import { useLLMRequestStore } from '@/stores/llmRequestStore'
 import { useSettingsStore } from '@/stores/settingsStore'
 import { useNotification } from '@/hooks/useNotification'
-import type { LLMProvider, LLMRequestItem, FeatureLLMMapping, SessionId, LLMParams, PresetId } from '@/types'
+import type { LLMProvider, LLMRequestItem, FeatureLLMMapping, SessionId, LLMParams, PresetId, AnthropicOAuthAccount } from '@/types'
 
 // ============================================================
 // useLLMRequest — 공용 LLM 요청 훅
@@ -64,7 +64,7 @@ const MAX_KEY_RETRIES = 3
 
 export function useLLMRequest() {
   const { enqueue, updateStatus, appendStream, completeRequest, failRequest } = useLLMRequestStore()
-  const { getProvider, getFeaturePreset, getPreset, getNextApiKey, rotateApiKey, hasApiKeys } = useSettingsStore()
+  const { getProvider, getFeaturePreset, getPreset, getNextApiKey, rotateApiKey, hasApiKeys, getAnthropicOAuthAccount, updateAnthropicOAuthAccount, getOAuthPrefills } = useSettingsStore()
   const { notifyLLMComplete, notifyLLMError } = useNotification()
 
   /**
@@ -131,8 +131,12 @@ export function useLLMRequest() {
   const sendChat = useCallback(async (options: LLMChatOptions): Promise<LLMRequestItem> => {
     const config = resolveConfig(options)
 
-    if (!hasApiKeys(config.provider)) {
-      throw new Error(`Provider "${config.provider}"의 API Key가 등록되어 있지 않습니다.`)
+    // Check for Anthropic OAuth account first
+    const anthropicOAuthAccount = config.provider === 'anthropic' ? getAnthropicOAuthAccount() : undefined
+
+    // Allow request if has API keys OR has OAuth account (for Anthropic)
+    if (!hasApiKeys(config.provider) && !anthropicOAuthAccount) {
+      throw new Error(`Provider "${config.provider}"의 API Key 또는 OAuth 계정이 등록되어 있지 않습니다.`)
     }
 
     const messages = options.messages || [
@@ -146,15 +150,32 @@ export function useLLMRequest() {
       prompt: options.prompt || messages[messages.length - 1]?.content || '',
     })
 
-    // 비동기 스트리밍 시작 (key rotation 포함)
-    streamWithRotation(requestItem, {
-      ...config,
-      messages,
-      system: options.system,
-    }, options.onComplete, options.onError)
+    // Use OAuth proxy for Anthropic if OAuth account exists
+    if (anthropicOAuthAccount) {
+      // Append assistant prefill message if configured
+      const oauthPrefills = getOAuthPrefills()
+      const prefillText = oauthPrefills.anthropicOAuth?.trim()
+      const messagesWithPrefill = prefillText
+        ? [...messages, { role: 'assistant' as const, content: prefillText }]
+        : messages
+
+      streamWithAnthropicOAuth(requestItem, {
+        ...config,
+        messages: messagesWithPrefill,
+        system: options.system,
+        oauthAccount: anthropicOAuthAccount,
+      }, options.onComplete, options.onError)
+    } else {
+      // 비동기 스트리밍 시작 (key rotation 포함)
+      streamWithRotation(requestItem, {
+        ...config,
+        messages,
+        system: options.system,
+      }, options.onComplete, options.onError)
+    }
 
     return requestItem
-  }, [resolveConfig, enqueue, hasApiKeys])
+  }, [resolveConfig, enqueue, hasApiKeys, getAnthropicOAuthAccount, getOAuthPrefills])
 
   /**
    * 구조화 객체 생성 요청 (non-streaming)
@@ -268,6 +289,119 @@ export function useLLMRequest() {
     notifyLLMError(requestItem, lastError)
     onError?.(lastError, requestItem)
   }, [updateStatus, appendStream, completeRequest, failRequest, getNextApiKey, rotateApiKey, notifyLLMComplete, notifyLLMError])
+
+  /**
+   * Anthropic OAuth 프록시를 통한 스트리밍 요청
+   * Claude Pro/Max 구독자용 - API Key 없이 OAuth 토큰으로 직접 요청
+   */
+  const streamWithAnthropicOAuth = useCallback(async (
+    requestItem: LLMRequestItem,
+    params: ResolvedConfig & {
+      messages: Array<{ role: string; content: string }>
+      system?: string
+      oauthAccount: AnthropicOAuthAccount
+    },
+    onComplete?: (response: string, item: LLMRequestItem) => void,
+    onError?: (error: string, item: LLMRequestItem) => void,
+  ) => {
+    try {
+      updateStatus(requestItem.requestId, 'streaming')
+
+      const response = await fetch('/api/anthropic-oauth/proxy', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          accessToken: params.oauthAccount.accessToken,
+          refreshToken: params.oauthAccount.refreshToken,
+          model: params.model,
+          messages: params.messages,
+          system: params.system,
+          stream: true,
+          ...flattenParams(params.provider, params.params),
+        }),
+      })
+
+      if (!response.ok) {
+        const errorBody = await response.text()
+        throw new Error(`Anthropic OAuth 요청 실패 (${response.status}): ${errorBody}`)
+      }
+
+      // Handle token refresh from headers
+      const tokenRefreshed = response.headers.get('X-Token-Refreshed')
+      if (tokenRefreshed === 'true') {
+        const newAccessToken = response.headers.get('X-New-Access-Token')
+        const newRefreshToken = response.headers.get('X-New-Refresh-Token')
+        const newExpiresIn = response.headers.get('X-New-Expires-In')
+        
+        if (newAccessToken) {
+          updateAnthropicOAuthAccount({
+            accessToken: newAccessToken,
+            refreshToken: newRefreshToken || params.oauthAccount.refreshToken,
+            expiresAt: newExpiresIn ? Date.now() + parseInt(newExpiresIn) * 1000 : params.oauthAccount.expiresAt,
+            lastUsed: Date.now(),
+          })
+        }
+      }
+
+      if (!response.body) {
+        throw new Error('스트리밍 응답 body가 없습니다.')
+      }
+
+      const reader = response.body.getReader()
+      const decoder = new TextDecoder()
+      let fullContent = ''
+
+      while (true) {
+        const { done, value } = await reader.read()
+        if (done) break
+
+        const chunk = decoder.decode(value, { stream: true })
+        
+        // Parse SSE events and extract text content
+        const lines = chunk.split('\n')
+        for (const line of lines) {
+          if (line.startsWith('data: ')) {
+            const data = line.slice(6)
+            if (data === '[DONE]') continue
+            
+            try {
+              const parsed = JSON.parse(data)
+              // Handle content_block_delta events
+              if (parsed.type === 'content_block_delta' && parsed.delta?.text) {
+                fullContent += parsed.delta.text
+                appendStream(requestItem.requestId, parsed.delta.text)
+              }
+              // Handle token_refresh event
+              if (parsed.type === 'token_refresh' || parsed.access_token) {
+                updateAnthropicOAuthAccount({
+                  accessToken: parsed.access_token,
+                  refreshToken: parsed.refresh_token || params.oauthAccount.refreshToken,
+                  expiresAt: parsed.expires_in ? Date.now() + parsed.expires_in * 1000 : params.oauthAccount.expiresAt,
+                  lastUsed: Date.now(),
+                })
+              }
+            } catch {
+              // Not JSON, might be raw text chunk
+              fullContent += data
+              appendStream(requestItem.requestId, data)
+            }
+          }
+        }
+      }
+
+      // Update last used timestamp
+      updateAnthropicOAuthAccount({ lastUsed: Date.now() })
+
+      await completeRequest(requestItem.requestId, fullContent)
+      notifyLLMComplete(requestItem)
+      onComplete?.(fullContent, requestItem)
+    } catch (error) {
+      const errorMessage = error instanceof Error ? error.message : '알 수 없는 오류가 발생했습니다.'
+      failRequest(requestItem.requestId, errorMessage)
+      notifyLLMError(requestItem, errorMessage)
+      onError?.(errorMessage, requestItem)
+    }
+  }, [updateStatus, appendStream, completeRequest, failRequest, updateAnthropicOAuthAccount, notifyLLMComplete, notifyLLMError])
 
   /**
    * Key Rotation 포함 구조화 객체 생성 요청

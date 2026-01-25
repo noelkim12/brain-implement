@@ -5,6 +5,9 @@ import { serveStatic } from '@hono/node-server/serve-static'
 import { keysRouter } from './routes/keys.js'
 import { llmRouter } from './routes/llm.js'
 import { tokensRouter } from './routes/tokens.js'
+import { anthropicOAuthRouter } from './routes/anthropicOAuth.js'
+import { antigravityOAuthRouter } from './routes/antigravityOAuth.js'
+import { codexOAuthRouter } from './routes/codexOAuth.js'
 
 export const app = new Hono()
 
@@ -40,6 +43,9 @@ app.get('/api/health', (c) => {
 app.route('/api/keys', keysRouter)
 app.route('/api/llm', llmRouter)
 app.route('/api/count-tokens', tokensRouter)
+app.route('/api/anthropic-oauth', anthropicOAuthRouter)
+app.route('/api/antigravity', antigravityOAuthRouter)
+app.route('/api/codex', codexOAuthRouter)
 
 // --- Production: Static File Serving ---
 if (process.env.NODE_ENV === 'production') {

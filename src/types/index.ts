@@ -63,8 +63,36 @@ export interface Note {
   updatedAt: number
 }
 
+// --- Antigravity Account ---
+export interface AntigravityAccount {
+  email: string
+  refreshToken: string  // packed format: refreshToken|projectId
+  projectId: string
+  addedAt: number
+  lastUsed: number
+}
+
+// --- Codex Account (OpenAI OAuth) ---
+export interface CodexAccount {
+  accountId: string       // chatgpt_account_id from JWT
+  accessToken: string
+  refreshToken: string
+  expiresAt: number       // timestamp (ms)
+  addedAt: number
+  lastUsed: number
+}
+
+// --- Anthropic OAuth Account (Claude Pro/Max) ---
+export interface AnthropicOAuthAccount {
+  accessToken: string
+  refreshToken: string
+  expiresAt: number       // timestamp (ms)
+  addedAt: number
+  lastUsed: number
+}
+
 // --- LLM ---
-export type LLMProvider = 'openai' | 'anthropic' | 'google' | 'vertex' | 'copilot'
+export type LLMProvider = 'openai' | 'anthropic' | 'google' | 'vertex' | 'copilot' | 'antigravity' | 'codex'
 
 export type LLMRequestStatus = 'pending' | 'streaming' | 'done' | 'error'
 
@@ -150,7 +178,14 @@ export interface CopilotParams {
   presence_penalty?: number  // -2~2
 }
 
-export type LLMParams = OpenAIParams | AnthropicParams | GoogleParams | VertexParams | CopilotParams
+export interface AntigravityParams {
+  temperature?: number       // 0~2
+  top_p?: number             // 0~1
+  top_k?: number             // integer
+  max_output_tokens?: number
+}
+
+export type LLMParams = OpenAIParams | AnthropicParams | GoogleParams | VertexParams | CopilotParams | AntigravityParams
 
 export interface LLMPreset {
   id: PresetId
@@ -202,12 +237,23 @@ export interface FeaturePrompts {
   mindmap: Record<MindmapPromptKey, string>
 }
 
+// --- OAuth Prefills (assistant message prefill for OAuth providers) ---
+export interface OAuthPrefills {
+  anthropicOAuth: string
+  codexOAuth: string
+  antigravityOAuth: string
+}
+
 export interface AppSettings {
   providers: ProviderConfig[]
   presets: LLMPreset[]
   featureLLMMapping: FeatureLLMMapping
   featurePrompts: FeaturePrompts
   mindmapOperationPresets: MindmapOperationPresets
+  antigravityAccounts: AntigravityAccount[]
+  codexAccounts: CodexAccount[]
+  anthropicOAuthAccount?: AnthropicOAuthAccount  // Claude Pro/Max OAuth
+  oauthPrefills: OAuthPrefills
   theme: 'light' | 'dark' | 'system'
 }
 

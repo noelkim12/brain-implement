@@ -16,7 +16,7 @@ export const tokensRouter = new Hono()
  * POST /api/count-tokens — Count tokens for given text.
  *
  * Body: {
- *   provider: 'openai' | 'anthropic' | 'google',
+ *   provider: 'openai' | 'anthropic' | 'google' | 'vertex',
  *   model?: string,
  *   apiKey?: string,
  *   text: string,
@@ -36,8 +36,8 @@ tokensRouter.post('/', async (c) => {
 
   const { provider, model, apiKey, text, messages } = body
 
-  if (!provider || !['openai', 'anthropic', 'google'].includes(provider)) {
-    return c.json({ error: 'Invalid provider. Must be one of: openai, anthropic, google' }, 400)
+  if (!provider || !['openai', 'anthropic', 'google', 'vertex'].includes(provider)) {
+    return c.json({ error: 'Invalid provider. Must be one of: openai, anthropic, google, vertex' }, 400)
   }
 
   if (!text && (!messages || messages.length === 0)) {
@@ -58,6 +58,7 @@ tokensRouter.post('/', async (c) => {
         result = await countAnthropicTokens(text, messages, resolvedApiKey, model)
         break
       case 'google':
+      case 'vertex':
         result = await countGoogleTokens(text, resolvedApiKey, model)
         break
       default:
