@@ -2,6 +2,7 @@ import { useCallback } from 'react'
 import { useLLMRequestStore } from '@/stores/llmRequestStore'
 import { useSettingsStore } from '@/stores/settingsStore'
 import { useNotification } from '@/hooks/useNotification'
+import { getFlattenedParams, getProviderAdapter } from '@/hooks/llm'
 import type { LLMProvider, LLMRequestItem, FeatureLLMMapping, SessionId, LLMParams, PresetId, AnthropicOAuthAccount } from '@/types'
 
 // ============================================================
@@ -131,8 +132,11 @@ export function useLLMRequest() {
   const sendChat = useCallback(async (options: LLMChatOptions): Promise<LLMRequestItem> => {
     const config = resolveConfig(options)
 
+    const adapter = getProviderAdapter(config.provider)
+
     // Check for Anthropic OAuth account first
     const anthropicOAuthAccount = config.provider === 'anthropic' ? getAnthropicOAuthAccount() : undefined
+    const streamMode = adapter.resolveStreamMode?.({ hasOAuthAccount: Boolean(anthropicOAuthAccount) }) ?? 'rotation'
 
     // Allow request if has API keys OR has OAuth account (for Anthropic)
     if (!hasApiKeys(config.provider) && !anthropicOAuthAccount) {
@@ -151,7 +155,7 @@ export function useLLMRequest() {
     })
 
     // Use OAuth proxy for Anthropic if OAuth account exists
-    if (anthropicOAuthAccount) {
+    if (streamMode === 'anthropic-oauth' && anthropicOAuthAccount) {
       // Append assistant prefill message if configured
       const oauthPrefills = getOAuthPrefills()
       const prefillText = oauthPrefills.anthropicOAuth?.trim()
@@ -519,38 +523,5 @@ function buildParamsFromOptions(
 
 /** LLMParams를 API 요청 body에 flat하게 전개 */
 function flattenParams(provider: LLMProvider, params: LLMParams): Record<string, unknown> {
-  const flat: Record<string, unknown> = {}
-
-  if ('temperature' in params && params.temperature !== undefined) {
-    flat.temperature = params.temperature
-  }
-
-  switch (provider) {
-    case 'openai':
-    case 'copilot': {
-      const p = params as Record<string, unknown>
-      if (p.top_p !== undefined) flat.topP = p.top_p
-      if (p.max_tokens !== undefined) flat.maxOutputTokens = p.max_tokens
-      if (p.frequency_penalty !== undefined) flat.frequencyPenalty = p.frequency_penalty
-      if (p.presence_penalty !== undefined) flat.presencePenalty = p.presence_penalty
-      break
-    }
-    case 'anthropic': {
-      const p = params as Record<string, unknown>
-      if (p.top_p !== undefined) flat.topP = p.top_p
-      if (p.top_k !== undefined) flat.topK = p.top_k
-      if (p.max_tokens !== undefined) flat.maxOutputTokens = p.max_tokens
-      break
-    }
-    case 'google':
-    case 'vertex': {
-      const p = params as Record<string, unknown>
-      if (p.top_p !== undefined) flat.topP = p.top_p
-      if (p.top_k !== undefined) flat.topK = p.top_k
-      if (p.max_output_tokens !== undefined) flat.maxOutputTokens = p.max_output_tokens
-      break
-    }
-  }
-
-  return flat
+  return getFlattenedParams(provider, params)
 }

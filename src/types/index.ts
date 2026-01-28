@@ -32,11 +32,13 @@ export interface MindmapNode {
   // Optional metadata
   type?: MindmapNodeType
   parentNodeId?: NodeId | null
+  // Group box specific
+  color?: string // 그룹 박스 배경색
   createdAt: number
   updatedAt: number
 }
 
-export type MindmapNodeType = 'default' | 'root' | 'idea' | 'scamper' | 'fiveWhys' | 'freewriting'
+export type MindmapNodeType = 'default' | 'root' | 'idea' | 'scamper' | 'fiveWhys' | 'freewriting' | 'group'
 
 // --- Mindmap Edge ---
 export interface MindmapEdge {

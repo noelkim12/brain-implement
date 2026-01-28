@@ -7,7 +7,8 @@ import { MindmapCanvas } from './components/MindmapCanvas'
 import { SessionSidebar } from './components/SessionSidebar'
 import { NotePanel } from './components/NotePanel'
 import { NodeContextMenu } from './components/NodeContextMenu'
-import { LLMExpandPopup } from './components/LLMExpandPopup'
+import { CanvasContextMenu } from './components/CanvasContextMenu'
+import { LLMExpandPopup, type LLMExpandParams } from './components/LLMExpandPopup'
 import { useMindmapStore } from '@/stores/mindmapStore'
 import { useNoteStore } from '@/stores/noteStore'
 import { useSessionStore } from '@/stores/sessionStore'
@@ -35,6 +36,10 @@ export function MindmapPage() {
     nodeId: string
     nodeLabel: string
   } | null>(null)
+  const [canvasContextMenu, setCanvasContextMenu] = useState<{
+    position: { x: number; y: number }
+    flowPosition: { x: number; y: number }
+  } | null>(null)
 
   // 노트 패널 열기
   const handleOpenNote = useCallback((nodeId: string) => {
@@ -54,9 +59,22 @@ export function MindmapPage() {
       handleOpenNote(nodeId)
     }
 
+    // 캔버스 컨텍스트 메뉴 이벤트 리스너
+    const handleCanvasContextMenu = (event: Event) => {
+      const { clientPosition, flowPosition } = (event as CustomEvent).detail
+      setCanvasContextMenu({
+        position: clientPosition,
+        flowPosition,
+      })
+      // 노드 컨텍스트 메뉴 닫기
+      setContextMenu(null)
+    }
+
     window.addEventListener('mindmap:open-note', handleOpenNoteEvent)
+    window.addEventListener('mindmap:canvas-context-menu', handleCanvasContextMenu)
     return () => {
       window.removeEventListener('mindmap:open-note', handleOpenNoteEvent)
+      window.removeEventListener('mindmap:canvas-context-menu', handleCanvasContextMenu)
     }
   }, [handleOpenNote])
 
@@ -64,12 +82,13 @@ export function MindmapPage() {
   // selectedNodeId가 바뀌면 자동으로 노트 패널도 해당 노드로 전환
   const effectiveNoteNodeId = notePanelOpen ? (notePanelNodeId || selectedNodeId) : null
 
-  // 우클릭 컨텍스트 메뉴
+  // 노드 우클릭 컨텍스트 메뉴
   const handleContextMenu = useCallback((event: React.MouseEvent) => {
     event.preventDefault()
     const target = (event.target as HTMLElement).closest('[data-id]')
     if (!target) {
       setContextMenu(null)
+      // 빈 캔버스 우클릭은 MindmapCanvas에서 처리
       return
     }
     const nodeId = target.getAttribute('data-id')
@@ -77,12 +96,28 @@ export function MindmapPage() {
     const node = nodes.find(n => n.nodeId === nodeId)
     if (!node) return
 
+    // 캔버스 컨텍스트 메뉴 닫기
+    setCanvasContextMenu(null)
     setContextMenu({
       nodeId,
       nodeLabel: node.label,
       position: { x: event.clientX, y: event.clientY },
     })
   }, [nodes])
+
+  // 캔버스에 노드 추가 (캔버스 컨텍스트 메뉴에서)
+  const handleAddNodeAtPosition = useCallback((x: number, y: number) => {
+    window.dispatchEvent(new CustomEvent('mindmap:add-node-at', {
+      detail: { x, y },
+    }))
+  }, [])
+
+  // 캔버스에 그룹 추가 (캔버스 컨텍스트 메뉴에서)
+  const handleAddGroupAtPosition = useCallback((x: number, y: number) => {
+    window.dispatchEvent(new CustomEvent('mindmap:add-group-at', {
+      detail: { x, y },
+    }))
+  }, [])
 
   // LLM 확장 팝업 열기
   const handleOpenExpandPopup = useCallback((nodeId: string) => {
@@ -93,7 +128,7 @@ export function MindmapPage() {
   }, [nodes])
 
   // LLM 확장 실행
-  const handleExpandSubmit = useCallback((params: { presetId: string | null; template: string; userRequest: string }) => {
+  const handleExpandSubmit = useCallback((params: LLMExpandParams) => {
     if (expandPopup) {
       expandNodeWithParams(expandPopup.nodeId, params)
       setExpandPopup(null)
@@ -167,7 +202,7 @@ export function MindmapPage() {
         />
       )}
 
-      {/* 컨텍스트 메뉴 */}
+      {/* 노드 컨텍스트 메뉴 */}
       {contextMenu && (
         <NodeContextMenu
           nodeId={contextMenu.nodeId}
@@ -182,13 +217,26 @@ export function MindmapPage() {
         />
       )}
 
+      {/* 캔버스 컨텍스트 메뉴 */}
+      {canvasContextMenu && (
+        <CanvasContextMenu
+          position={canvasContextMenu.position}
+          flowPosition={canvasContextMenu.flowPosition}
+          onAddNode={handleAddNodeAtPosition}
+          onAddGroup={handleAddGroupAtPosition}
+          onClose={() => setCanvasContextMenu(null)}
+        />
+      )}
+
       {/* LLM 확장 팝업 */}
       {expandPopup && (
         <LLMExpandPopup
           isOpen={true}
           onClose={() => setExpandPopup(null)}
           onSubmit={handleExpandSubmit}
+          nodeId={expandPopup.nodeId}
           nodeLabel={expandPopup.nodeLabel}
+          hasNotes={notes.some(n => n.nodeId === expandPopup.nodeId)}
         />
       )}
     </div>

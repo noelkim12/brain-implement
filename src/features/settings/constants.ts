@@ -157,8 +157,11 @@ export const MINDMAP_PROMPT_META: Record<MindmapPromptKey, PromptOperationMeta> 
     description: '선택한 노드의 하위 아이디어를 생성합니다.',
     variables: [
       { name: 'nodeLabel', description: '확장 대상 노드의 라벨' },
+      { name: 'parents', description: '상위 부모 노드 체인 (최상위부터, 구분자 -)' },
       { name: 'siblings', description: '형제 노드 라벨 목록 (쉼표 구분)' },
       { name: 'children', description: '기존 자식 노드 라벨 목록 (쉼표 구분)' },
+      { name: 'notes', description: '노드에 연결된 노트 내용 (선택적)' },
+      { name: 'nodeCount', description: '생성할 아이디어 개수' },
       { name: 'userRequest', description: '사용자 추가 요청 사항' },
     ],
   },
@@ -188,10 +191,12 @@ JSON만 출력하고, 다른 텍스트는 포함하지 마세요.`,
   expand: `당신은 브레인스토밍 도우미입니다. 다음 마인드맵 노드를 확장해주세요.
 
 현재 노드: "{{nodeLabel}}"
+부모 노드: {{parents}}
 형제 노드: {{siblings}}
 기존 자식 노드: {{children}}
+{{notes}}
 
-"{{nodeLabel}}"의 하위 아이디어를 3~5개 생성해주세요.
+"{{nodeLabel}}"의 하위 아이디어를 {{nodeCount}}개 생성해주세요.
 기존 자식 노드와 중복되지 않는 새로운 관점의 아이디어를 제안해주세요.
 
 응답 형식 (반드시 이 JSON 형식만 출력):

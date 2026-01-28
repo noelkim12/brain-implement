@@ -229,7 +229,15 @@ export function useMindmapLLM() {
    */
   const expandNodeWithParams = useCallback(async (
     nodeId: string,
-    params: { presetId: string | null; template: string; userRequest: string }
+    params: {
+      presetId: string | null
+      template: string
+      userRequest: string
+      includeNotes: boolean
+      includeSiblings: boolean
+      parentDepth: number
+      nodeCount: number
+    }
   ) => {
     if (!currentSessionId) return
 
@@ -237,21 +245,60 @@ export function useMindmapLLM() {
     if (!targetNode) return
 
     // 현재 노드의 부모-자식 맥락 수집
-    const siblings = nodes.filter(n =>
-      edges.some(e => e.sourceNodeId === targetNode.parentNodeId && e.targetNodeId === n.nodeId)
-    )
+    const siblings = params.includeSiblings
+      ? nodes.filter(n =>
+        edges.some(e => e.sourceNodeId === targetNode.parentNodeId && e.targetNodeId === n.nodeId)
+      )
+      : []
     const children = nodes.filter(n =>
       edges.some(e => e.sourceNodeId === nodeId && e.targetNodeId === n.nodeId)
     )
 
+    // 부모 체인 수집 (최대 parentDepth)
+    let parentsText = ''
+    if (params.parentDepth > 0) {
+      const nodeMap = new Map(nodes.map((node) => [node.nodeId, node]))
+      const labels: string[] = []
+      let currentId = targetNode.parentNodeId
+      let remaining = params.parentDepth
+      while (currentId && remaining > 0) {
+        const parent = nodeMap.get(currentId)
+        if (!parent) break
+        labels.push(parent.label)
+        currentId = parent.parentNodeId ?? null
+        remaining -= 1
+      }
+      parentsText = labels.length > 0 ? labels.reverse().map(l => `"${l}"`).join(' - ') : '없음'
+    } else {
+      parentsText = '미포함'
+    }
+
+    // 노트 수집 (includeNotes가 true인 경우)
+    let notesText = ''
+    if (params.includeNotes) {
+      const nodeNotes = useNoteStore.getState().getNodeNotes(nodeId)
+      if (nodeNotes.length > 0) {
+        notesText = `노드 노트:\n${nodeNotes.map(n => `- ${n.content}`).join('\n')}`
+      }
+    }
+
     const prompt = resolveTemplate(params.template, {
       nodeLabel: targetNode.label,
-      siblings: siblings.length > 0 ? siblings.map(s => `"${s.label}"`).join(', ') : '없음',
+      parents: parentsText,
+      siblings: params.includeSiblings
+        ? (siblings.length > 0 ? siblings.map(s => `"${s.label}"`).join(', ') : '없음')
+        : '미포함',
       children: children.length > 0 ? children.map(c => `"${c.label}"`).join(', ') : '없음',
+      notes: notesText,
+      nodeCount: String(params.nodeCount),
       userRequest: params.userRequest || '',
     })
 
     toast.info('LLM 노드 확장 요청 중...')
+
+    // 루트 노드 찾기 (스마트 포지셔닝용)
+    const rootNode = nodes.find(n => n.type === 'root')
+    const isTargetRoot = targetNode.type === 'root'
 
     await sendChat({
       sessionId: currentSessionId,
@@ -270,20 +317,80 @@ export function useMindmapLLM() {
             throw new Error('유효하지 않은 응답 형식')
           }
 
-          // 새 노드들을 방사형으로 배치
-          const angleStep = (2 * Math.PI) / result.nodes.length
           const radius = 180
+          const nodePositions: Array<{ x: number; y: number }> = []
 
+          if (isTargetRoot) {
+            // 메인 노드에서 확장: 4방향에 균등 분배
+            // 각 분면(상/하/좌/우)에 노드를 나눠서 배치
+            const directions = [
+              { baseAngle: -Math.PI / 2, name: 'top' },    // 상단 (-90도)
+              { baseAngle: 0, name: 'right' },              // 우측 (0도)
+              { baseAngle: Math.PI / 2, name: 'bottom' },   // 하단 (90도)
+              { baseAngle: Math.PI, name: 'left' },         // 좌측 (180도)
+            ]
+            
+            const arcSpread = Math.PI / 4 // 각 방향에서 45도 범위 내에 배치
+
+            for (let i = 0; i < result.nodes.length; i++) {
+              const directionIndex = i % 4
+              const positionInDirection = Math.floor(i / 4)
+              const direction = directions[directionIndex]
+              
+              // 같은 방향에 여러 노드가 있을 경우 부채꼴로 분산
+              const totalInThisDirection = Math.ceil((result.nodes.length - directionIndex) / 4)
+              let angleOffset = 0
+              if (totalInThisDirection > 1) {
+                const spreadStep = arcSpread / (totalInThisDirection - 1)
+                angleOffset = -arcSpread / 2 + spreadStep * positionInDirection
+              }
+              
+              const angle = direction.baseAngle + angleOffset
+              const posX = targetNode.positionX + radius * Math.cos(angle)
+              const posY = targetNode.positionY + radius * Math.sin(angle)
+              
+              nodePositions.push({ x: posX, y: posY })
+            }
+          } else if (rootNode) {
+            // 자식 노드에서 확장: 루트 기준 방향으로 배치
+            const dx = targetNode.positionX - rootNode.positionX
+            const dy = targetNode.positionY - rootNode.positionY
+            
+            // 메인 방향 각도 계산 (루트에서 타겟 방향)
+            const baseAngle = Math.atan2(dy, dx)
+            
+            // 부채꼴로 배치 (기본 방향을 중심으로 ±60도 범위)
+            const arcSpread = Math.PI / 3 // 60도
+            const angleStep = result.nodes.length > 1 
+              ? (arcSpread * 2) / (result.nodes.length - 1) 
+              : 0
+
+            for (let i = 0; i < result.nodes.length; i++) {
+              const angle = baseAngle - arcSpread + angleStep * i
+              const posX = targetNode.positionX + radius * Math.cos(angle)
+              const posY = targetNode.positionY + radius * Math.sin(angle)
+              
+              nodePositions.push({ x: posX, y: posY })
+            }
+          } else {
+            // 루트 노드가 없는 경우 기존 방사형 배치 (fallback)
+            const angleStep = (2 * Math.PI) / result.nodes.length
+            for (let i = 0; i < result.nodes.length; i++) {
+              const angle = angleStep * i - Math.PI / 2
+              const posX = targetNode.positionX + radius * Math.cos(angle)
+              const posY = targetNode.positionY + radius * Math.sin(angle)
+              
+              nodePositions.push({ x: posX, y: posY })
+            }
+          }
+
+          // 노드 생성
           for (let i = 0; i < result.nodes.length; i++) {
-            const angle = angleStep * i - Math.PI / 2
-            const posX = targetNode.positionX + radius * Math.cos(angle)
-            const posY = targetNode.positionY + radius + radius * Math.sin(angle)
-
             const newNode = await addNode({
               sessionId: currentSessionId,
               label: result.nodes[i].label,
-              positionX: posX,
-              positionY: posY,
+              positionX: nodePositions[i].x,
+              positionY: nodePositions[i].y,
               type: 'idea',
               parentNodeId: nodeId,
             })

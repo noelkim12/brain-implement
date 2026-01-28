@@ -17,6 +17,7 @@ import '@xyflow/react/dist/style.css'
 
 import { MindmapNodeComponent } from './MindmapNode'
 import { MindmapEdgeComponent } from './MindmapEdge'
+import { GroupBoxNodeComponent } from './GroupBoxNode'
 import { useMindmapFlow } from '../hooks/useMindmapFlow'
 
 // ============================================================
@@ -25,6 +26,7 @@ import { useMindmapFlow } from '../hooks/useMindmapFlow'
 
 const nodeTypes = {
   mindmapNode: MindmapNodeComponent,
+  groupBoxNode: GroupBoxNodeComponent,
 }
 
 const edgeTypes = {
@@ -35,7 +37,6 @@ function MindmapCanvasInner() {
   const {
     flowNodes,
     flowEdges,
-    selectedNodeId,
     isLoaded,
     currentSessionId,
     onNodesChange,
@@ -43,13 +44,14 @@ function MindmapCanvasInner() {
     onConnect,
     handleAddNode,
     handleAddChild,
+    handleAddGroup,
     handleLabelChange,
     handleDeleteNode,
     handleDeleteEdge,
     selectNode,
   } = useMindmapFlow()
 
-  const { screenToFlowPosition } = useReactFlow()
+  const { screenToFlowPosition, getNodes } = useReactFlow()
   const connectStartRef = useRef<OnConnectStartParams | null>(null)
 
   // 빈 캔버스 더블클릭 감지용 타이머
@@ -117,6 +119,46 @@ function MindmapCanvasInner() {
   }, [screenToFlowPosition, handleAddNode, selectNode])
 
   /**
+   * 빈 캔버스 우클릭 → 캔버스 컨텍스트 메뉴 표시
+   */
+  const handlePaneContextMenu = useCallback((event: MouseEvent | React.MouseEvent) => {
+    event.preventDefault()
+    const flowPosition = screenToFlowPosition({
+      x: event.clientX,
+      y: event.clientY,
+    })
+    // 캔버스 컨텍스트 메뉴 이벤트 발생 (MindmapPage에서 처리)
+    window.dispatchEvent(new CustomEvent('mindmap:canvas-context-menu', {
+      detail: {
+        clientPosition: { x: event.clientX, y: event.clientY },
+        flowPosition,
+      },
+    }))
+  }, [screenToFlowPosition])
+
+  /**
+   * 캔버스에서 노드/그룹 추가 이벤트 리스너
+   */
+  useEffect(() => {
+    const handleAddNodeAtPosition = (e: Event) => {
+      const { x, y } = (e as CustomEvent).detail
+      handleAddNode(x, y)
+    }
+    const handleAddGroupAtPosition = async (e: Event) => {
+      const { x, y } = (e as CustomEvent).detail
+      await handleAddGroup(x, y)
+    }
+
+    window.addEventListener('mindmap:add-node-at', handleAddNodeAtPosition)
+    window.addEventListener('mindmap:add-group-at', handleAddGroupAtPosition)
+
+    return () => {
+      window.removeEventListener('mindmap:add-node-at', handleAddNodeAtPosition)
+      window.removeEventListener('mindmap:add-group-at', handleAddGroupAtPosition)
+    }
+  }, [handleAddNode, handleAddGroup])
+
+  /**
    * 노드 클릭 → 선택
    */
   const handleNodeClick: NodeMouseHandler = useCallback((_event, node) => {
@@ -174,13 +216,32 @@ function MindmapCanvasInner() {
 
 
   /**
-   * Delete 키로 선택된 노드 삭제
+   * Delete 키로 선택된 노드(들) 삭제
+   * - 단일 선택: 바로 삭제
+   * - 다중 선택: confirm 후 삭제
    */
   const handleKeyDown = useCallback((event: React.KeyboardEvent) => {
-    if (event.key === 'Delete' && selectedNodeId) {
-      handleDeleteNode(selectedNodeId)
+    if (event.key !== 'Delete') return
+
+    // 선택된 노드들 가져오기
+    const allNodes = getNodes()
+    const selectedNodes = allNodes.filter(n => n.selected)
+
+    if (selectedNodes.length === 0) return
+
+    if (selectedNodes.length === 1) {
+      // 단일 노드 삭제
+      handleDeleteNode(selectedNodes[0].id)
+    } else {
+      // 다중 노드 삭제 - confirm 표시
+      const confirmed = window.confirm(`${selectedNodes.length}개의 노드를 삭제하시겠습니까?`)
+      if (confirmed) {
+        selectedNodes.forEach(node => {
+          handleDeleteNode(node.id)
+        })
+      }
     }
-  }, [selectedNodeId, handleDeleteNode])
+  }, [getNodes, handleDeleteNode])
 
   if (!currentSessionId) {
     return (
@@ -213,6 +274,7 @@ function MindmapCanvasInner() {
         onNodeClick={handleNodeClick}
         onNodeDoubleClick={handleNodeDoubleClick}
         onPaneClick={handlePaneClickWithDoubleDetect}
+        onPaneContextMenu={handlePaneContextMenu}
         fitView
         fitViewOptions={{ padding: 0.3 }}
         connectionLineStyle={{

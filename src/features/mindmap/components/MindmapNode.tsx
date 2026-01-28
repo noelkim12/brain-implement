@@ -71,6 +71,14 @@ const nodeTypeConfig: Record<MindmapNodeType, {
     accent: 'text-emerald-800 dark:text-emerald-100',
     icon: '✍',
   },
+  group: {
+    // 그룹 노드는 별도 컴포넌트로 렌더링되므로 여기선 사용되지 않음
+    bg: 'bg-slate-100/50 dark:bg-slate-800/50',
+    border: 'border-slate-300/50 dark:border-slate-600/50',
+    glow: 'shadow-none',
+    accent: 'text-slate-600 dark:text-slate-300',
+    icon: '□',
+  },
 }
 
 export const MindmapNodeComponent = memo(function MindmapNodeComponent({
@@ -129,6 +137,11 @@ export const MindmapNodeComponent = memo(function MindmapNodeComponent({
   }, [editLabel, data.label, id])
 
   const handleKeyDown = useCallback((e: React.KeyboardEvent<HTMLInputElement>) => {
+    // 텍스트 입력 중에는 Delete/Backspace 키 이벤트가 상위로 전파되지 않도록 방지
+    if (e.key === 'Delete' || e.key === 'Backspace') {
+      e.stopPropagation()
+      return
+    }
     if (e.key === 'Enter') {
       e.currentTarget.blur()
     } else if (e.key === 'Escape') {

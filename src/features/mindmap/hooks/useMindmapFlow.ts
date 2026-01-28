@@ -11,19 +11,44 @@ import { useMindmapStore } from '@/stores/mindmapStore'
 import { useSessionStore } from '@/stores/sessionStore'
 import { useNoteStore } from '@/stores/noteStore'
 import type { MindmapNodeData } from '../components/MindmapNode'
+import type { GroupBoxNodeData } from '../components/GroupBoxNode'
 import type { MindmapNode, MindmapEdge } from '@/types'
 
 // ============================================================
 // useMindmapFlow — React Flow ↔ Zustand 스토어 브릿지
 // ============================================================
 
-type FlowNode = Node<MindmapNodeData>
+type FlowNode = Node<MindmapNodeData | GroupBoxNodeData>
 type FlowEdge = Edge
 
 /**
  * MindmapNode (Dexie/Zustand) → React Flow Node 변환
  */
-function toFlowNode(node: MindmapNode, noteCount: number): FlowNode {
+function toFlowNode(node: MindmapNode, noteCount: number, groupNodes: MindmapNode[]): FlowNode {
+  const isGroup = node.type === 'group'
+  
+  // 그룹 노드인 경우
+  if (isGroup) {
+    return {
+      id: node.nodeId,
+      type: 'groupBoxNode',
+      position: { x: node.positionX, y: node.positionY },
+      style: { 
+        width: node.width || 300, 
+        height: node.height || 200,
+      },
+      data: {
+        label: node.label,
+        color: node.color,
+      } as GroupBoxNodeData,
+      // 그룹 노드는 다른 노드보다 아래에 렌더링 (zIndex 낮게)
+      zIndex: -1,
+    }
+  }
+
+  // 일반 노드인 경우 - 그룹 내부에 있는지 확인
+  const parentGroup = groupNodes.find(g => g.nodeId === node.parentNodeId && g.type === 'group')
+  
   return {
     id: node.nodeId,
     type: 'mindmapNode',
@@ -33,7 +58,13 @@ function toFlowNode(node: MindmapNode, noteCount: number): FlowNode {
       label: node.label,
       type: node.type || 'default',
       noteCount,
-    },
+    } as MindmapNodeData,
+    // 그룹 내부 노드인 경우 parentId와 extent 설정
+    ...(parentGroup ? {
+      parentId: parentGroup.nodeId,
+      extent: 'parent' as const,
+      expandParent: true,
+    } : {}),
   }
 }
 
@@ -94,11 +125,23 @@ export function useMindmapFlow() {
     return map
   }, [notes])
 
-  // 스토어 → React Flow 노드/엣지 변환 (소스 오브 트루스)
-  const storeFlowNodes: FlowNode[] = useMemo(
-    () => storeNodes.map(n => toFlowNode(n, noteCountMap[n.nodeId] || 0)),
-    [storeNodes, noteCountMap]
+  // 그룹 노드 목록 (parentId 체크용)
+  const groupNodes = useMemo(
+    () => storeNodes.filter(n => n.type === 'group'),
+    [storeNodes]
   )
+
+  // 스토어 → React Flow 노드/엣지 변환 (소스 오브 트루스)
+  // 그룹 노드가 먼저 오도록 정렬 (React Flow에서 parent가 먼저 렌더링되어야 함)
+  const storeFlowNodes: FlowNode[] = useMemo(() => {
+    const sorted = [...storeNodes].sort((a, b) => {
+      // 그룹 노드를 앞으로
+      if (a.type === 'group' && b.type !== 'group') return -1
+      if (a.type !== 'group' && b.type === 'group') return 1
+      return 0
+    })
+    return sorted.map(n => toFlowNode(n, noteCountMap[n.nodeId] || 0, groupNodes))
+  }, [storeNodes, noteCountMap, groupNodes])
 
   const nodeById = useMemo(() => {
     return new Map(storeNodes.map(node => [node.nodeId, node]))
@@ -246,6 +289,43 @@ export function useMindmapFlow() {
     return node
   }, [currentSessionId, storeNodes, handleAddNode])
 
+  /**
+   * 그룹 박스 추가
+   */
+  const handleAddGroup = useCallback(async (
+    positionX: number,
+    positionY: number,
+    label: string = '새 그룹',
+    color?: string,
+  ) => {
+    if (!currentSessionId) return null
+    const node = await addNode({
+      sessionId: currentSessionId,
+      label,
+      positionX,
+      positionY,
+      width: 300,
+      height: 200,
+      type: 'group',
+      parentNodeId: null,
+    })
+    
+    // 색상이 지정되면 업데이트
+    if (color) {
+      await updateNode(node.nodeId, { type: 'group' })
+      // color는 별도로 저장해야 함 - store의 updateNode 확장 필요
+    }
+    
+    // 편집 모드 진입
+    setTimeout(() => {
+      window.dispatchEvent(new CustomEvent('mindmap:start-editing', {
+        detail: { nodeId: node.nodeId },
+      }))
+    }, 50)
+    
+    return node
+  }, [currentSessionId, addNode, updateNode])
+
   return {
     flowNodes,
     flowEdges,
@@ -257,6 +337,7 @@ export function useMindmapFlow() {
     onConnect,
     handleAddNode,
     handleAddChild,
+    handleAddGroup,
     handleLabelChange,
     handleDeleteNode,
     handleDeleteEdge,
